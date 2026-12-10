@@ -43,6 +43,24 @@ Los valores de hilos vienen de la matriz solicitada:
 `1, 2, 4, 6, 8, 12, 16, 18, 24, 32, 36`. Hasta 18 se etiqueta como uso de
 núcleos físicos; 24, 32 y 36 como uso de hilos lógicos.
 
+Antes de ejecutar una configuración experimental, el runner comprueba
+CPUFreq: driver `intel_cpufreq`, 36 CPUs lógicos online, Turbo Boost
+desactivado y `scaling_max_freq=2300000` kHz en todas las políticas. Se fija
+`performance` cuando está disponible; si no está soportado, se registra el
+governor existente. El límite se mantiene en 2.3 GHz; el código no intenta
+forzar 2.8 GHz.
+
+La orquestación nueva está en `scripts/run_all.sh` y el control del sistema en
+`scripts/cpu_frequency.py`. `--check` es de solo lectura; `--test` ejecuta la
+suite Python y un smoke test acotado; `--full` y `--resume` capturan el estado
+actual, aplican y validan CPUFreq antes de iniciar benchmarks y restauran el
+estado original al finalizar o fallar. Si el estado original tenía Turbo
+desactivado y un máximo configurado superior a 2.3 GHz, la restauración limita
+el máximo a 2.3 GHz en vez de escribir un límite mayor con Turbo apagado; se
+anota en `cpu_frequency.csv`. Un fallo de configuración aborta el runner. Una
+terminación no capturable como SIGKILL requiere restaurar usando el archivo de
+estado conservado en `results/`.
+
 ## Compilación independiente
 
 ```bash
@@ -111,8 +129,14 @@ Los archivos se crean en `results/`:
   Registra ID/caso, fecha UTC, commit, compilador, dataset y dimensiones,
   elementos y bytes, política, hilos, repetición, tiempos, distancia,
   recursos, configuración OpenMP, afinidad observada, orden y speedups.
+  También registra Turbo Boost, driver, governor, máximo de CPUFreq y fuente
+  de la muestra de frecuencia. Al migrar un CSV antiguo, el runner conserva
+  sus filas y extiende la cabecera; datos históricos no medidos quedan vacíos.
 - `cpu_usage.csv`: muestras observadas por procesador lógico, asociadas al ID
   del experimento/caso. No contiene porcentajes sintetizados.
+- `cpu_frequency.csv`: observaciones por CPU lógico de estado Turbo, driver,
+  governor, límites de frecuencia, lectura actual y su fuente, etiquetadas
+  por evento e identificador de experimento.
 - `errors.csv`: se crea al primer proceso fallido, puerta de carga rechazada o
   salida sin métricas válidas.
 
@@ -129,6 +153,9 @@ un núcleo ocupado); el uso del servidor es una métrica global distinta. El
 RSS pico del proceso procede del recurso del proceso hijo. CPU global por
 procesador lógico se calcula con deltas reales de `/proc/stat`; frecuencia y
 memoria global se dejan vacías cuando el host no proporciona la muestra.
+`cpu_frequency_mhz` es una media de muestras reales durante la ejecución; no
+demuestra que la frecuencia permanezca fija. Se prefiere `cpuinfo_cur_freq` y
+se usa `scaling_cur_freq` como respaldo, con la fuente registrada por separado.
 `affinity_verified` indica si se observaron hilos trabajadores y sus máscaras
 coincidieron con los grupos de siblings de núcleos; `not_observed` no equivale
 a afinidad verificada.

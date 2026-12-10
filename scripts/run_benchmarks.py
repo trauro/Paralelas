@@ -46,6 +46,8 @@ EXPERIMENT_COLUMNS = (
     "server_memory_used_mb", "cpu_frequency_mhz", "speedup", "efficiency",
     "openmp_speedup", "omp_num_threads", "omp_proc_bind", "omp_places",
     "affinity_verified", "worker_affinity_masks", "order_index",
+    "cpu_turbo_enabled", "cpu_driver", "cpu_governor",
+    "cpu_max_freq_khz", "cpu_frequency_source",
 )
 CPU_COLUMNS = (
     "experiment_id", "case_id", "timestamp", "logical_cpu_id",
@@ -82,9 +84,34 @@ def append_csv(path: Path, columns: tuple[str, ...], row: dict[str, object]) -> 
     exists = path.exists() and path.stat().st_size > 0
     if exists:
         with path.open(newline="", encoding="utf-8") as file:
-            header = next(csv.reader(file), [])
-        if tuple(header) != columns:
-            raise RuntimeError(f"Existing CSV has an incompatible header: {path}")
+            header = tuple(next(csv.reader(file), []))
+        if header != columns:
+            if not header or header != columns[:len(header)]:
+                raise RuntimeError(f"Existing CSV has an incompatible header: {path}")
+            temporary_path: Path | None = None
+            try:
+                with tempfile.NamedTemporaryFile(
+                    "w", newline="", encoding="utf-8", dir=path.parent,
+                    prefix=f".{path.name}.", suffix=".tmp", delete=False,
+                ) as temporary:
+                    temporary_path = Path(temporary.name)
+                    reader_file = path.open(newline="", encoding="utf-8")
+                    try:
+                        reader = csv.DictReader(reader_file)
+                        writer = csv.DictWriter(temporary, fieldnames=columns, extrasaction="ignore")
+                        writer.writeheader()
+                        for old_row in reader:
+                            writer.writerow(old_row)
+                        temporary.flush()
+                        os.fsync(temporary.fileno())
+                    finally:
+                        reader_file.close()
+                os.chmod(temporary_path, path.stat().st_mode & 0o777)
+                os.replace(temporary_path, path)
+            finally:
+                if temporary_path and temporary_path.exists():
+                    temporary_path.unlink()
+            exists = True
     with path.open("a", newline="", encoding="utf-8") as file:
         writer = csv.DictWriter(file, fieldnames=columns, extrasaction="ignore")
         if not exists:
@@ -257,13 +284,88 @@ def memory_used_mb() -> float | None:
 
 
 def average_frequency_mhz() -> float | None:
+    frequency, _ = observed_frequency_mhz()
+    return frequency
+
+
+def observed_frequency_mhz() -> tuple[float | None, str]:
+    root = Path("/sys/devices/system/cpu")
     frequencies: list[int] = []
-    for path in Path("/sys/devices/system/cpu").glob("cpu[0-9]*/cpufreq/scaling_cur_freq"):
-        try:
-            frequencies.append(int(path.read_text(encoding="ascii").strip()))
-        except (OSError, ValueError):
+    sources: set[str] = set()
+    cpu_dirs = sorted(root.glob("cpu[0-9]*"))
+    for cpu_dir in cpu_dirs:
+        if not re.fullmatch(r"cpu[0-9]+", cpu_dir.name):
             continue
-    return statistics.mean(frequencies) / 1000.0 if frequencies else None
+        cpufreq = cpu_dir / "cpufreq"
+        frequency = None
+        for filename in ("cpuinfo_cur_freq", "scaling_cur_freq"):
+            try:
+                value = int((cpufreq / filename).read_text(encoding="ascii").strip())
+            except (OSError, ValueError):
+                continue
+            if value > 0:
+                frequency = value
+                sources.add(filename)
+                break
+        if frequency is not None:
+            frequencies.append(frequency)
+    if not frequencies:
+        return None, ""
+    return statistics.mean(frequencies) / 1000.0, ",".join(sorted(sources))
+
+
+def cpu_experiment_metadata() -> dict[str, str]:
+    root = Path("/sys/devices/system/cpu")
+    policies: set[Path] = set()
+    for cpu_dir in root.glob("cpu[0-9]*"):
+        if not re.fullmatch(r"cpu[0-9]+", cpu_dir.name):
+            continue
+        policy = cpu_dir / "cpufreq"
+        if policy.is_dir():
+            try:
+                policies.add(policy.resolve(strict=True))
+            except OSError:
+                continue
+    drivers: set[str] = set()
+    governors: set[str] = set()
+    maximums: set[str] = set()
+    for policy in policies:
+        for filename, destination in (
+            ("scaling_driver", drivers),
+            ("scaling_governor", governors),
+            ("scaling_max_freq", maximums),
+        ):
+            try:
+                value = (policy / filename).read_text(encoding="ascii").strip()
+            except OSError:
+                continue
+            if value:
+                destination.add(value)
+
+    turbo_states: list[bool] = []
+    interfaces = (
+        (root / "intel_pstate" / "no_turbo", "no_turbo"),
+        (root / "cpufreq" / "boost", "boost"),
+    )
+    for path, name in interfaces:
+        try:
+            value = path.read_text(encoding="ascii").strip()
+        except OSError:
+            continue
+        if value in ("0", "1"):
+            turbo_states.append(value == "0" if name == "no_turbo" else value == "1")
+    if turbo_states and len(set(turbo_states)) == 1:
+        turbo_enabled = str(turbo_states[0]).lower()
+    elif turbo_states:
+        turbo_enabled = "conflict"
+    else:
+        turbo_enabled = "unknown"
+    return {
+        "cpu_turbo_enabled": turbo_enabled,
+        "cpu_driver": ",".join(sorted(drivers)),
+        "cpu_governor": ",".join(sorted(governors)),
+        "cpu_max_freq_khz": ",".join(sorted(maximums, key=lambda value: int(value))),
+    }
 
 
 def process_status(pid: int) -> tuple[float | None, float | None, str]:
@@ -464,6 +566,7 @@ def run_one(task: dict[str, object], dataset: dict[str, object],
             "server_idle_wait_seconds": f"{idle_wait:.3f}",
             "server_memory_used_mb": "",
             "cpu_frequency_mhz": "",
+            "cpu_frequency_source": "",
             "affinity_verified": "not_started",
             "worker_affinity_masks": "[]",
         }
@@ -474,6 +577,7 @@ def run_one(task: dict[str, object], dataset: dict[str, object],
     cpu_before = cpu_snapshot()
     server_cpu_samples: list[float] = []
     frequency_samples: list[float] = []
+    frequency_sources: set[str] = set()
     server_memory_samples: list[float] = []
     worker_masks: dict[int, tuple[int, ...]] = {}
     current_rss = peak_rss = None
@@ -522,9 +626,11 @@ def run_one(task: dict[str, object], dataset: dict[str, object],
             usage_percent = cpu_percent(cpu_before["all"], current_cpu["all"])
             if usage_percent is not None:
                 server_cpu_samples.append(usage_percent)
-        freq = average_frequency_mhz()
+        freq, freq_source = observed_frequency_mhz()
         if freq is not None:
             frequency_samples.append(freq)
+        if freq_source:
+            frequency_sources.update(freq_source.split(","))
         used = memory_used_mb()
         if used is not None:
             server_memory_samples.append(used)
@@ -580,6 +686,7 @@ def run_one(task: dict[str, object], dataset: dict[str, object],
         "server_cpu_usage_percent": f"{statistics.mean(server_cpu_samples):.6f}" if server_cpu_samples else "",
         "server_memory_used_mb": f"{statistics.mean(server_memory_samples):.3f}" if server_memory_samples else "",
         "cpu_frequency_mhz": f"{statistics.mean(frequency_samples):.3f}" if frequency_samples else "",
+        "cpu_frequency_source": ",".join(sorted(frequency_sources)),
         "server_cpu_before_percent": (
             f"{server_cpu_before:.6f}" if server_cpu_before is not None else ""
         ),
@@ -684,6 +791,21 @@ def main() -> int:
     missing = sorted(name for name in required_targets if not (bin_dir / name).is_file())
     if missing:
         parser.error(f"Missing executables in {bin_dir}: {', '.join(missing)}")
+    cpu_check = subprocess.run(
+        [
+            sys.executable, str(ROOT / "scripts" / "cpu_frequency.py"),
+            "--check", "--experiment-id", experiment_id,
+            "--csv", str(results_dir / "cpu_frequency.csv"),
+        ],
+        cwd=ROOT, capture_output=True, text=True,
+    )
+    if cpu_check.stdout:
+        print(cpu_check.stdout.strip())
+    if cpu_check.returncode != 0:
+        if cpu_check.stderr:
+            print(cpu_check.stderr.strip(), file=sys.stderr)
+        print("CPUFreq preflight failed; no benchmark was started.", file=sys.stderr)
+        return 2
     if args.mode == "full":
         print(f"Planned executions including warmups: "
               f"{count_full_executions(len(datasets), repetitions, warmups)}")
@@ -718,6 +840,7 @@ def main() -> int:
                     run_env[key] = env_values[key]
             if args.timeout_seconds is not None:
                 run_env["BENCHMARK_TIMEOUT_SECONDS"] = str(args.timeout_seconds)
+            cpu_metadata = cpu_experiment_metadata()
             outcome = run_one(task, dataset, executable_path, run_env,
                               cpu_csv, experiment_id, case_id)
             metrics = outcome["metrics"]
@@ -749,11 +872,13 @@ def main() -> int:
                 "server_cpu_usage_percent": outcome["server_cpu_usage_percent"],
                 "server_memory_used_mb": outcome["server_memory_used_mb"],
                 "cpu_frequency_mhz": outcome["cpu_frequency_mhz"],
+                "cpu_frequency_source": outcome["cpu_frequency_source"],
                 "speedup": "", "efficiency": "", "openmp_speedup": "",
                 "omp_num_threads": task["threads"], "omp_proc_bind": proc_bind,
                 "omp_places": places, "affinity_verified": outcome["affinity_verified"],
                 "worker_affinity_masks": outcome["worker_affinity_masks"],
                 "order_index": order_index,
+                **cpu_metadata,
             }
             if task["run_kind"] == "measurement" and outcome["run_status"] == "ok":
                 baseline = median_time(measurements, compiler_choice,

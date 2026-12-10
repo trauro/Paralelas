@@ -18,6 +18,7 @@ estén terminados.
 - [Compilación Linux](#compilación-linux)
 - [Datasets y validación](#datasets-y-validación)
 - [Configuración y acceso remoto](#configuración-y-acceso-remoto)
+- [Control de frecuencia CPU](#control-de-frecuencia-cpu)
 - [Metodología de benchmarks](#metodología-de-benchmarks)
 - [Profiling con Extrae y Paraver](#profiling-con-extrae-y-paraver)
 - [Modelo de Amdahl](#modelo-de-amdahl)
@@ -199,6 +200,69 @@ excluye `.env`, `.git/` y `build/`, pero no excluye expresamente
 `build-gcc/`, `build-icpx/`, `results/` ni los datasets: revisa qué va a
 transferir antes de usarlo.
 
+## Control de frecuencia CPU
+
+[scripts/cpu_frequency.py](./scripts/cpu_frequency.py) detecta el driver,
+Turbo Boost, governor y las políticas CPUFreq de los 36 CPUs lógicos. Para
+aceptar la configuración requiere `intel_cpufreq`, Turbo Boost desactivado,
+`scaling_max_freq=2300000` kHz en cada CPU y el governor `performance` donde
+esté disponible. Si `performance` no aparece entre los governors soportados, se
+conserva el governor actual y se registra su disponibilidad. La herramienta
+no toca BIOS ni cambia Hyper-Threading, y no intenta establecer 2.8 GHz.
+
+`scripts/run_all.sh` proporciona los modos coordinados:
+
+```bash
+bash scripts/run_all.sh --check
+bash scripts/run_all.sh --test --compiler gcc
+bash scripts/run_all.sh --full --compiler gcc
+bash scripts/run_all.sh --resume
+bash scripts/run_all.sh --resume etapa5-gcc-01 --compiler gcc
+bash scripts/run_all.sh --plots-only
+```
+
+`--check` solo lee y registra el estado; no lo modifica. `--test` ejecuta la
+suite Python y un smoke test 2D limitado. `--full` y `--resume` guardan el
+estado CPUFreq original, aplican la configuración experimental, la verifican
+antes de iniciar el runner y restauran los valores originales al terminar,
+fallar o recibir SIGINT/SIGTERM. Si la configuración no se puede aplicar o
+verificar, no empieza el benchmark. `--plots-only` no configura CPUFreq.
+`--resume` reutiliza el último ID completo guardado, o puede recibir uno
+explícito.
+
+Los valores originales se guardan en un archivo de estado único en
+`results/`; el CSV [results/cpu_frequency.csv](./results/cpu_frequency.csv)
+registra por CPU lógico el driver, governor, límites mínimo/máximo, estado
+Turbo, frecuencia observada y fuente de la lectura en cada transición. El
+runner añade a cada fila de `experiments.csv` el estado Turbo, el driver,
+governor, límite máximo y la fuente de frecuencia. `cpu_frequency_mhz` es una
+media de muestras observadas durante el proceso, no una promesa de frecuencia
+fija: usa `cpuinfo_cur_freq` si el kernel lo expone y, en su defecto,
+`scaling_cur_freq`.
+
+Si el proceso se termina abruptamente con SIGKILL o se pierde alimentación,
+el trap del shell no puede restaurar CPUFreq. El archivo de estado permanece
+para una restauración manual:
+
+```bash
+python3 scripts/cpu_frequency.py --restore \
+  --experiment-id ID \
+  --state-file results/cpu_frequency_state_ID_TOKEN.json
+```
+
+Durante restauración, Turbo se restaura antes de recuperar un límite original
+superior a 2.3 GHz. Si el estado original tenía Turbo desactivado y un máximo
+configurado superior a 2.3 GHz, se conserva el límite de 2.3 GHz en vez de
+intentar escribir una frecuencia mayor con Turbo apagado; esta excepción queda
+registrada en `cpu_frequency.csv`.
+
+La comprobación de solo lectura ejecutada el 2026-12-10 registró los 36 CPUs
+lógicos con driver `intel_cpufreq`, Turbo Boost desactivado, governor
+`performance` y máximo de 2300000 kHz. El governor observado difiere de
+`schedutil`, que se indicó como estado anterior; `--check` no modificó la
+configuración del host. La observación quedó en
+[results/cpu_frequency.csv](./results/cpu_frequency.csv).
+
 ## Metodología de benchmarks
 
 El runner [scripts/run_benchmarks.py](./scripts/run_benchmarks.py) se ejecuta
@@ -255,8 +319,14 @@ Los resultados van a `results/`, independientes de `build/results/`:
 - `experiments.csv`: una fila por ejecución, incluidas calentamientos y
   fallos, con las fases, estado, recursos y configuración.
 - `cpu_usage.csv`: muestras reales por CPU lógica, vinculadas al caso.
+- `cpu_frequency.csv`: estado y observaciones CPUFreq por CPU lógico, más las
+  transiciones de configuración/restauración.
 - `errors.csv`: detalle de procesos fallidos, carga rechazada o salida
   inválida; se crea cuando hace falta.
+
+Al añadir campos de CPU a un `experiments.csv` histórico, el runner extiende su
+cabecera y preserva las filas existentes; los campos que no se midieron en
+ejecuciones antiguas quedan vacíos.
 
 Los speedups del runner se basan en tiempos comparables de cálculo, no en
 tiempo total:

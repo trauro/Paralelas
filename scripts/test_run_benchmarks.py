@@ -93,6 +93,27 @@ class BenchmarkRunnerTests(unittest.TestCase):
             with path.open(newline="", encoding="utf-8") as file:
                 self.assertEqual(len(list(csv.DictReader(file))), 2)
 
+    def test_csv_schema_extension_preserves_existing_experiment_rows(self):
+        columns = benchmark.EXPERIMENT_COLUMNS
+        legacy_columns = columns[:-5]
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "experiments.csv"
+            benchmark.append_csv(path, legacy_columns, {
+                "experiment_id": "legacy", "case_id": "old-case",
+                "run_status": "ok",
+            })
+            benchmark.append_csv(path, columns, {
+                "experiment_id": "new", "case_id": "new-case",
+                "run_status": "ok", "cpu_turbo_enabled": "false",
+                "cpu_max_freq_khz": "2300000",
+            })
+            with path.open(newline="", encoding="utf-8") as file:
+                rows = list(csv.DictReader(file))
+            self.assertEqual([row["experiment_id"] for row in rows], ["legacy", "new"])
+            self.assertEqual(rows[0]["case_id"], "old-case")
+            self.assertEqual(rows[0]["cpu_turbo_enabled"], "")
+            self.assertEqual(rows[1]["cpu_turbo_enabled"], "false")
+
     def test_resume_retries_failed_cases_and_skips_successes(self):
         columns = benchmark.EXPERIMENT_COLUMNS
         with tempfile.TemporaryDirectory() as directory:

@@ -4,3 +4,5 @@
 /build-gcc/
 /build-icpx/
 __pycache__/
+/results/cpu_frequency_state_*.json
+/results/latest_full_experiment_id
