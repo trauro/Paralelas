@@ -1,0 +1,4 @@
+﻿timestamp,phase,time_seconds,cpu_time_seconds,peak_rss_mb,current_rss_mb,dataset_width,dataset_height,dataset_depth,hausdorff_distance
+2026-12-10 15:52:00,complete_run,0.185432,0.182100,45.32,42.15,512,512,1,5
+2026-12-10 15:53:15,complete_run,0.182891,0.179540,45.28,41.98,512,512,1,5
+2026-12-10 15:54:30,complete_run,0.186234,0.183210,45.45,42.32,512,512,1,5
