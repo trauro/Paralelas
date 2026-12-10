@@ -21,12 +21,12 @@ include_directories(${CMAKE_CURRENT_SOURCE_DIR}/src)
 set(CMAKE_RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)
 
 # 2D Sequential executable
-add_executable(hausdorff_2d_seq
+add_executable(hausdorff_2d_sequential
     src/hausdorff_2d_sequential.cpp
 )
 
 # 3D Sequential executable
-add_executable(hausdorff_3d_seq
+add_executable(hausdorff_3d_sequential
     src/hausdorff_3d_sequential.cpp
 )
 
@@ -74,8 +74,8 @@ message(STATUS "C++ Standard: ${CMAKE_CXX_STANDARD}")
 message(STATUS "OpenMP version: ${OpenMP_CXX_VERSION}")
 message(STATUS "")
 message(STATUS "Sequential Targets:")
-message(STATUS "  - hausdorff_2d_seq: Versión 2D secuencial (512x512 pixels)")
-message(STATUS "  - hausdorff_3d_seq: Versión 3D secuencial (128x128x32 voxels)")
+message(STATUS "  - hausdorff_2d_sequential: Versión 2D secuencial (512x512 pixels)")
+message(STATUS "  - hausdorff_3d_sequential: Versión 3D secuencial (128x128x32 voxels)")
 message(STATUS "")
 message(STATUS "Parallel Targets (2D):")
 message(STATUS "  - hausdorff_2d_static: OpenMP schedule(static)")

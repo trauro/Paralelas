@@ -17,9 +17,6 @@ NC='\033[0m'  # No Color
 SCRIPT_NAME=$(basename "$0")
 
 # Configuration
-BUILD_DIR="build"
-RESULTS_DIR="${BUILD_DIR}/results"
-BIN_DIR="${BUILD_DIR}/bin"
 CMAKE_GENERATOR="Unix Makefiles"
 BUILD_TYPE="Release"
 PARALLEL_JOBS=18
@@ -81,6 +78,14 @@ while [[ $# -gt 0 ]]; do
             ;;
     esac
 done
+
+if [ "$CXX_COMPILER" = "icpx" ]; then
+    BUILD_DIR="build-icpx"
+else
+    BUILD_DIR="build-gcc"
+fi
+RESULTS_DIR="${BUILD_DIR}/results"
+BIN_DIR="${BUILD_DIR}/bin"
 
 # Color output functions
 print_header() {
@@ -185,7 +190,7 @@ if [ "$VERBOSE" = true ]; then
     if ! cmake -G "$CMAKE_GENERATOR" \
               -DCMAKE_CXX_COMPILER="$CXX_COMPILER" \
               -DCMAKE_BUILD_TYPE="$BUILD_TYPE" \
-              -DCMAKE_RUNTIME_OUTPUT_DIRECTORY="$BIN_DIR" \
+              -DCMAKE_RUNTIME_OUTPUT_DIRECTORY="$PWD/bin" \
               -DCMAKE_VERBOSE_MAKEFILE=ON \
               ..; then
         cd ..
@@ -196,7 +201,7 @@ else
     if ! cmake -G "$CMAKE_GENERATOR" \
               -DCMAKE_CXX_COMPILER="$CXX_COMPILER" \
               -DCMAKE_BUILD_TYPE="$BUILD_TYPE" \
-              -DCMAKE_RUNTIME_OUTPUT_DIRECTORY="$BIN_DIR" \
+              -DCMAKE_RUNTIME_OUTPUT_DIRECTORY="$PWD/bin" \
               .. > /dev/null 2>&1; then
         cd ..
         print_error "Error durante CMake"
