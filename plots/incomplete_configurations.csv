@@ -1,0 +1,3 @@
+compiler,dimension,dataset,configuraciones_esperadas,configuraciones_observadas,configuraciones_faltantes,faltantes
+gcc,2D,64,33,6,27,dynamic:4;dynamic:6;dynamic:8;dynamic:12;dynamic:16;dynamic:18;dynamic:24;dynamic:32;dynamic:36;static:4;static:6;static:8;static:12;static:16;static:18;static:24;static:32;static:36;static1:4;static1:6;static1:8;static1:12;static1:16;static1:18;static1:24;static1:32;static1:36
+icpx,2D,64,33,6,27,dynamic:4;dynamic:6;dynamic:8;dynamic:12;dynamic:16;dynamic:18;dynamic:24;dynamic:32;dynamic:36;static:4;static:6;static:8;static:12;static:16;static:18;static:24;static:32;static:36;static1:4;static1:6;static1:8;static1:12;static1:16;static1:18;static1:24;static1:32;static1:36

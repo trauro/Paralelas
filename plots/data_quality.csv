@@ -1,0 +1,28 @@
+validacion,estado,filas_afectadas,detalle
+archivo:experiments,OK,0,14 filas; columnas requeridas presentes
+archivo:cpu_usage,OK,0,504 filas; columnas requeridas presentes
+archivo:thread_analysis,OK,0,0 filas; columnas requeridas presentes
+archivo:theoretical_performance,OK,0,66 filas; columnas requeridas presentes
+timestamp:experiments,OK,0,Timestamps ISO-8601 con zona horaria
+timestamp:cpu_usage,OK,0,Timestamps ISO-8601 con zona horaria
+mediciones_fallidas,OK,0,Ejecuciones measurement no exitosas
+mediciones_completas,OK,0,Campos obligatorios por fila medida exitosa
+unidades_tiempo_s,OK,0,Tiempos en segundos; ejecución total debe ser positiva
+dimensiones_y_hilos,OK,0,"Resoluciones, elementos e hilos deben ser enteros positivos"
+consistencia_elementos,OK,0,width × height × depth = total_elements
+distancia_memoria_tamano_no_negativos,OK,0,"Distancia Hausdorff, RSS pico y tamaño de entrada"
+uso_cpu_logico_pct,OK,0,Muestras por CPU lógica deben estar entre 0 y 100 %
+ids_cpu_logica_enteros,OK,0,ID de CPU lógica debe ser entero entre 0 y 35
+uso_cpu_proceso_pct,OK,0,Porcentaje del proceso por núcleo; valores mayores a 100 % son posibles
+analisis_hilos_disponible,WARNING,0,CSV solo contiene encabezado; no hay métricas de Extrae/Paraver
+configuraciones_duplicadas,OK,0,Llaves de caso y configuración experimental
+muestras_cpu_duplicadas,OK,0,"case_id, CPU lógica y timestamp"
+muestras_cpu_sin_experimento,OK,0,Cada muestra CPU debe asociarse a case_id
+cobertura_cpu_logica,OK,0,Cada caso debe cubrir 36 CPUs lógicas
+configuraciones_teoricas_duplicadas,OK,0,Llave de teoría por compiler/dataset/política/hilos
+rangos_modelo_speedup,OK,0,"f en [0,1] y speedups positivos"
+matriz_openmp_completa,WARNING,54,Esperadas 3 schedules × 11 hilos por compilador/dimensión/dataset
+mediciones_3d,WARNING,0,No hay ejecuciones experimentales 3D; comparación dimensional limitada
+speedup_experimental_teorico,WARNING,54,Celdas vacías se conservan; no se imputan mediciones
+eficiencia_observada_mayor_1,WARNING,9,Señal para revisar comparabilidad; no se elimina automáticamente
+residuo_fases_vs_total,WARNING,6,Aviso diagnóstico si |total − suma de fases| supera 10 % del total
