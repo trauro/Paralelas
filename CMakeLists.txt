@@ -6,6 +6,7 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
 # Find OpenMP
 find_package(OpenMP REQUIRED)
+find_package(OpenCV REQUIRED COMPONENTS core imgcodecs)
 
 # Platform-specific settings
 if(MSVC)
@@ -16,6 +17,7 @@ endif()
 
 # Include directories
 include_directories(${CMAKE_CURRENT_SOURCE_DIR}/src)
+include_directories(${OpenCV_INCLUDE_DIRS})
 
 # Output directories
 set(CMAKE_RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)
@@ -61,6 +63,20 @@ add_executable(hausdorff_3d_dynamic
     src/hausdorff_3d_dynamic.cpp
 )
 target_link_libraries(hausdorff_3d_dynamic PUBLIC OpenMP::OpenMP_CXX)
+
+set(BENCHMARK_TARGETS
+    hausdorff_2d_sequential
+    hausdorff_2d_static
+    hausdorff_2d_static1
+    hausdorff_2d_dynamic
+    hausdorff_3d_sequential
+    hausdorff_3d_static
+    hausdorff_3d_static1
+    hausdorff_3d_dynamic
+)
+foreach(target IN LISTS BENCHMARK_TARGETS)
+    target_link_libraries(${target} PRIVATE ${OpenCV_LIBS})
+endforeach()
 
 # Results directory
 file(MAKE_DIRECTORY ${CMAKE_BINARY_DIR}/results)

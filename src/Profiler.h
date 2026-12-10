@@ -108,6 +108,14 @@ public:
         file.close();
     }
 
+    static void append_measurement(const std::string& filename,
+                                   const Measurement& measurement) {
+        std::ifstream check(filename);
+        const bool write_header = !check.good();
+        check.close();
+        write_csv(filename, measurement, write_header);
+    }
+
     static std::string get_timestamp() {
         auto now = std::chrono::system_clock::now();
         auto time = std::chrono::system_clock::to_time_t(now);

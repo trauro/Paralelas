@@ -9,11 +9,12 @@
 #include <cstring>
 #include <omp.h>
 #include "Profiler.h"
+#include "BenchmarkDataset.h"
 
 using namespace std;
 
-#define WIDTH 512
-#define HEIGHT 512
+#define DEFAULT_WIDTH 512
+#define DEFAULT_HEIGHT 512
 
 // Simple 2D Hausdorff implementation using morphological approach
 inline void dilate_2d(const int id, bool *imgP, const int WIDTH, const int HEIGHT) {
@@ -101,36 +102,58 @@ void generate_test_image_2d(bool *img, int width, int height, int circle_x, int 
 int main(int argc, char** argv) {
 	Profiler prof_load, prof_prepare, prof_compute, prof_total;
 	prof_total.begin("TOTAL 2D");
+	const bool benchmark_mode = argc == 4 && string(argv[1]) == "--benchmark-2d";
+	if (argc > 1 && !benchmark_mode) {
+		cerr << "Usage: " << argv[0] << " [--benchmark-2d image_a.png image_b.png]\n";
+		return 2;
+	}
+	int width = DEFAULT_WIDTH, height = DEFAULT_HEIGHT;
+	bool *img1 = nullptr, *img2 = nullptr;
+	cv::Mat source1, source2;
 
 	printf("====================================\n");
 	printf("ETAPA 3: HAUSDORFF 2D - OpenMP STATIC\n");
 	printf("Policy: schedule(static)\n");
 	printf("====================================\n");
-	printf("Dimensiones: %d x %d pixels\n", WIDTH, HEIGHT);
-	printf("Elementos totales: %d\n", WIDTH * HEIGHT);
 	printf("Threads disponibles: %d\n\n", omp_get_max_threads());
 
 	// PHASE 1: Load/Generate data
 	prof_load.begin("Image Loading");
-	bool *img1 = new bool[WIDTH * HEIGHT];
-	bool *img2 = new bool[WIDTH * HEIGHT];
-	
-	// Generate synthetic test images (circles with different sizes)
-	generate_test_image_2d(img1, WIDTH, HEIGHT, WIDTH/2, HEIGHT/2, 50);
-	generate_test_image_2d(img2, WIDTH, HEIGHT, WIDTH/2, HEIGHT/2, 55);
+	if (benchmark_mode) {
+		try {
+			source1 = benchmark_dataset::read_image_pair(argv[2], argv[3], source2);
+		} catch (const std::exception& error) {
+			cerr << "Dataset load error: " << error.what() << '\n';
+			return 2;
+		}
+		width = source1.cols;
+		height = source1.rows;
+	} else {
+		img1 = new bool[width * height];
+		img2 = new bool[width * height];
+		generate_test_image_2d(img1, width, height, width/2, height/2, 50);
+		generate_test_image_2d(img2, width, height, width/2, height/2, 55);
+	}
 	
 	prof_load.end();
 	prof_load.print_summary();
 
 	// PHASE 2: Prepare data
 	prof_prepare.begin("Data Preparation");
-	// Data already prepared
+	if (benchmark_mode) {
+		img1 = new bool[width * height];
+		img2 = new bool[width * height];
+		benchmark_dataset::prepare_2d_mask(source1, img1);
+		benchmark_dataset::prepare_2d_mask(source2, img2);
+	}
 	prof_prepare.end();
 	prof_prepare.print_summary();
+	printf("Dimensiones: %d x %d pixels\n", width, height);
+	printf("Elementos totales: %d\n", width * height);
 
 	// PHASE 3: Compute Hausdorff distance
 	prof_compute.begin("Hausdorff Computation");
-	int hausdorff_distance = hdCPUMorphology_2D(img1, img2, WIDTH, HEIGHT);
+	int hausdorff_distance = hdCPUMorphology_2D(img1, img2, width, height);
 	prof_compute.end();
 	prof_compute.print_summary();
 
@@ -148,9 +171,15 @@ int main(int argc, char** argv) {
 	printf("CPU time:        %.6f seconds\n", prof_total.get_cpu_time());
 	printf("Hausdorff Dist:  %d\n", hausdorff_distance);
 	printf("Dataset size:    %d x %d pixels (%d total elements)\n", 
-	       WIDTH, HEIGHT, WIDTH * HEIGHT);
+	       width, height, width * height);
+	printf("BENCHMARK_METRICS load_time=%.9f preparation_time=%.9f processing_time=%.9f execution_time=%.9f hausdorff_distance=%d process_cpu_time=%.9f peak_ram_mb=%.3f width=%d height=%d depth=1\n",
+	       prof_load.elapsed_seconds(), prof_prepare.elapsed_seconds(),
+	       prof_compute.elapsed_seconds(), prof_total.elapsed_seconds(),
+	       hausdorff_distance, prof_total.get_cpu_time(),
+	       prof_total.get_peak_rss_mb(), width, height);
 
 	// Write to CSV
+	if (!benchmark_mode) {
 	string csv_file = "results/hausdorff_2d_static.csv";
 	ProfilerCSV::Measurement m;
 	m.phase = "complete_run";
@@ -158,16 +187,17 @@ int main(int argc, char** argv) {
 	m.cpu_time_seconds = prof_total.get_cpu_time();
 	m.peak_rss_mb = prof_total.get_peak_rss_mb();
 	m.current_rss_mb = prof_total.get_peak_rss_mb();
-	m.dataset_width = WIDTH;
-	m.dataset_height = HEIGHT;
+	m.dataset_width = width;
+	m.dataset_height = height;
 	m.dataset_depth = 1;
 	m.hausdorff_distance = hausdorff_distance;
 	ProfilerCSV::append_measurement(csv_file, m);
+	printf("\n✓ Resultado guardado en: %s\n", csv_file.c_str());
+	}
 
 	delete[] img1;
 	delete[] img2;
 
-	printf("\n✓ Resultado guardado en: %s\n", csv_file.c_str());
 	printf("✓ Versión: OpenMP STATIC schedule\n");
 	printf("✓ Hilos utilizados: %d\n", omp_get_max_threads());
 
