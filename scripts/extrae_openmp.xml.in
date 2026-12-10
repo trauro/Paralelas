@@ -1,0 +1,27 @@
+<?xml version="1.0"?>
+<trace enabled="yes"
+       home="@EXTRAE_HOME@"
+       initial-mode="detail"
+       type="paraver">
+  <mpi enabled="no"/>
+  <pthread enabled="yes">
+    <locks enabled="yes"/>
+    <counters enabled="no"/>
+  </pthread>
+  <openmp enabled="yes">
+    <locks enabled="yes"/>
+    <counters enabled="no"/>
+  </openmp>
+  <callers enabled="no"/>
+  <counters enabled="no"/>
+  <storage enabled="yes">
+    <trace-prefix enabled="yes">TRACE</trace-prefix>
+    <temporal-directory enabled="yes">@TRACE_DIR@</temporal-directory>
+    <final-directory enabled="yes">@TRACE_DIR@</final-directory>
+  </storage>
+  <buffer enabled="yes">
+    <size enabled="yes">150000</size>
+    <circular enabled="no"/>
+  </buffer>
+  <sampling enabled="no" type="default" period="50m" variability="10m"/>
+</trace>
